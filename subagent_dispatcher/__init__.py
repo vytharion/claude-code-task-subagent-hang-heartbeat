@@ -7,13 +7,17 @@ heartbeat stream so missed beats become bounded, observable failures
 instead of silent hangs. Lesson 5 packages the partial stdout, beat
 tail, and exit metadata into a ``RecoveredHang`` exception so a fired
 round trip carries the evidence the caller needs to diagnose without
-re-running.
+re-running. Lesson 6 wires that evidence to a structured-telemetry
+emitter so every fired round trip writes one JSON line carrying the
+task, beat timeline, captured streams, and exit metadata to a
+caller-supplied sink (default: stdlib logging).
 """
 from __future__ import annotations
 
 from subagent_dispatcher.dispatcher import dispatch
 from subagent_dispatcher.dispatcher_heartbeat import dispatch_with_heartbeat
 from subagent_dispatcher.dispatcher_recovery import dispatch_with_recovery
+from subagent_dispatcher.dispatcher_telemetry import dispatch_with_telemetry
 from subagent_dispatcher.dispatcher_watchdog import dispatch_with_watchdog
 from subagent_dispatcher.hang_repro import dispatch_naive
 from subagent_dispatcher.heartbeat import (
@@ -25,6 +29,12 @@ from subagent_dispatcher.heartbeat import (
     heartbeat_to_json,
 )
 from subagent_dispatcher.recovery import PartialOutput, RecoveredHang
+from subagent_dispatcher.telemetry import (
+    EVENT_HANG_RECOVERED,
+    TELEMETRY_LOGGER,
+    HangEvent,
+    TelemetryEmitter,
+)
 from subagent_dispatcher.watchdog import (
     HeartbeatTimeout,
     HeartbeatWatchdog,
@@ -32,7 +42,9 @@ from subagent_dispatcher.watchdog import (
 )
 
 __all__ = [
+    "EVENT_HANG_RECOVERED",
     "HEARTBEAT_FD_ENV",
+    "HangEvent",
     "Heartbeat",
     "HeartbeatChannel",
     "HeartbeatEmitter",
@@ -40,11 +52,14 @@ __all__ = [
     "HeartbeatWatchdog",
     "PartialOutput",
     "RecoveredHang",
+    "TELEMETRY_LOGGER",
+    "TelemetryEmitter",
     "WatchdogState",
     "dispatch",
     "dispatch_naive",
     "dispatch_with_heartbeat",
     "dispatch_with_recovery",
+    "dispatch_with_telemetry",
     "dispatch_with_watchdog",
     "heartbeat_from_json",
     "heartbeat_to_json",
