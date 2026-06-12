@@ -6,6 +6,11 @@ ship one JSON line through a caller-supplied ``TelemetryEmitter``, then
 re-raise so the caller's exception-handling contract is unchanged. The
 happy path runs straight through ``dispatch_with_recovery`` and never
 touches the emitter — telemetry exists only to describe failure.
+
+Step 6 tags the emitted event with the supervisor action that fired
+(``"kill"`` — the only recovery this dispatcher drives today) so the
+operator can tell at a glance whether the event describes a forced
+kill or a future ``"warn"`` / ``"restart"`` outcome.
 """
 from __future__ import annotations
 
@@ -15,7 +20,11 @@ from typing import Callable, List, Optional, Tuple
 from subagent_dispatcher.dispatcher_recovery import dispatch_with_recovery
 from subagent_dispatcher.heartbeat import Heartbeat
 from subagent_dispatcher.recovery import RecoveredHang
-from subagent_dispatcher.telemetry import HangEvent, TelemetryEmitter
+from subagent_dispatcher.telemetry import (
+    SUPERVISOR_ACTION_KILL,
+    HangEvent,
+    TelemetryEmitter,
+)
 
 
 def dispatch_with_telemetry(
@@ -62,7 +71,13 @@ def dispatch_with_telemetry(
             poll_interval=poll_interval,
         )
     except RecoveredHang as err:
-        sink.emit(HangEvent.from_recovered(task, err))
+        sink.emit(
+            HangEvent.from_recovered(
+                task,
+                err,
+                supervisor_action=SUPERVISOR_ACTION_KILL,
+            )
+        )
         raise
 
 

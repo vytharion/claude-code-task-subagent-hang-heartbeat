@@ -9,8 +9,10 @@ tail, and exit metadata into a ``RecoveredHang`` exception so a fired
 round trip carries the evidence the caller needs to diagnose without
 re-running. Lesson 6 wires that evidence to a structured-telemetry
 emitter so every fired round trip writes one JSON line carrying the
-task, beat timeline, captured streams, and exit metadata to a
-caller-supplied sink (default: stdlib logging).
+task, beat timeline, captured streams, exit metadata, derived
+``child_state`` / ``last_beat_age`` / ``supervisor_action`` triage
+fields, all routed to a caller-supplied sink (default: stdlib
+logging).
 """
 from __future__ import annotations
 
@@ -30,7 +32,12 @@ from subagent_dispatcher.heartbeat import (
 )
 from subagent_dispatcher.recovery import PartialOutput, RecoveredHang
 from subagent_dispatcher.telemetry import (
+    CHILD_STATE_EXITED_CLEAN,
+    CHILD_STATE_EXITED_ERROR,
+    CHILD_STATE_KILLED,
+    CHILD_STATE_RUNNING,
     EVENT_HANG_RECOVERED,
+    SUPERVISOR_ACTION_KILL,
     TELEMETRY_LOGGER,
     HangEvent,
     TelemetryEmitter,
@@ -42,6 +49,10 @@ from subagent_dispatcher.watchdog import (
 )
 
 __all__ = [
+    "CHILD_STATE_EXITED_CLEAN",
+    "CHILD_STATE_EXITED_ERROR",
+    "CHILD_STATE_KILLED",
+    "CHILD_STATE_RUNNING",
     "EVENT_HANG_RECOVERED",
     "HEARTBEAT_FD_ENV",
     "HangEvent",
@@ -52,6 +63,7 @@ __all__ = [
     "HeartbeatWatchdog",
     "PartialOutput",
     "RecoveredHang",
+    "SUPERVISOR_ACTION_KILL",
     "TELEMETRY_LOGGER",
     "TelemetryEmitter",
     "WatchdogState",

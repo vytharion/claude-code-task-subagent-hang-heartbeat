@@ -20,7 +20,12 @@ from typing import List
 import pytest
 
 from subagent_dispatcher import (
+    CHILD_STATE_EXITED_CLEAN,
+    CHILD_STATE_EXITED_ERROR,
+    CHILD_STATE_KILLED,
+    CHILD_STATE_RUNNING,
     EVENT_HANG_RECOVERED,
+    SUPERVISOR_ACTION_KILL,
     TELEMETRY_LOGGER,
     HangEvent,
     Heartbeat,
@@ -32,8 +37,8 @@ from subagent_dispatcher import (
 )
 
 
-def _beat(sequence: int, status: str = "working") -> Heartbeat:
-    return Heartbeat(sequence=sequence, timestamp=1234.5, status=status)
+def _beat(sequence: int, status: str = "working", timestamp: float = 1234.5) -> Heartbeat:
+    return Heartbeat(sequence=sequence, timestamp=timestamp, status=status)
 
 
 def _make_recovered(
@@ -42,23 +47,33 @@ def _make_recovered(
     stderr: str = "",
     elapsed: float = 0.42,
     timeout: float = 0.3,
+    returncode: int = -9,
+    killed: bool = True,
+    last_beat_timestamp: float = 1234.5,
 ) -> RecoveredHang:
-    beats = tuple(_beat(i + 1) for i in range(initial_beats))
+    beats = tuple(
+        _beat(i + 1, timestamp=last_beat_timestamp - (initial_beats - 1 - i))
+        for i in range(initial_beats)
+    )
     last = beats[-1] if beats else None
     partial = PartialOutput(
         stdout=stdout,
         stderr=stderr,
         beats=beats,
         last_beat=last,
-        returncode=-9,
-        killed=True,
+        returncode=returncode,
+        killed=killed,
         elapsed=elapsed,
     )
     return RecoveredHang(timeout=timeout, elapsed=elapsed, partial=partial)
 
 
 def test_hang_event_from_recovered_serializes_full_postmortem():
-    err = _make_recovered(initial_beats=2, stdout="chatty 0: ready\n")
+    err = _make_recovered(
+        initial_beats=2,
+        stdout="chatty 0: ready\n",
+        last_beat_timestamp=99.7,
+    )
     event = HangEvent.from_recovered(
         {"kind": "wedge", "initial_beats": 2},
         err,
@@ -74,6 +89,9 @@ def test_hang_event_from_recovered_serializes_full_postmortem():
     assert decoded["returncode"] == -9
     assert decoded["last_beat"]["sequence"] == 2
     assert decoded["last_beat"]["status"] == "working"
+    assert decoded["last_beat_age"] == pytest.approx(0.3)
+    assert decoded["child_state"] == CHILD_STATE_KILLED
+    assert decoded["supervisor_action"] == SUPERVISOR_ACTION_KILL
     assert decoded["beat_count"] == 2
     assert [b["sequence"] for b in decoded["beats"]] == [1, 2]
     assert decoded["stdout"] == "chatty 0: ready\n"
@@ -85,6 +103,7 @@ def test_hang_event_serializes_null_last_beat_when_child_silent():
     event = HangEvent.from_recovered({"kind": "wedge"}, err, timestamp=1.0)
     decoded = json.loads(event.to_json())
     assert decoded["last_beat"] is None
+    assert decoded["last_beat_age"] is None
     assert decoded["beat_count"] == 0
     assert decoded["beats"] == []
     assert decoded["stdout"] == ""
@@ -108,6 +127,60 @@ def test_hang_event_beat_sequences_helper_returns_ordered_ints():
     err = _make_recovered(initial_beats=3)
     event = HangEvent.from_recovered({"kind": "wedge"}, err, timestamp=1.0)
     assert event.beat_sequences() == [1, 2, 3]
+
+
+def test_hang_event_child_state_reports_killed_when_supervisor_kills():
+    err = _make_recovered(killed=True, returncode=-9)
+    event = HangEvent.from_recovered({"kind": "wedge"}, err, timestamp=1.0)
+    assert event.child_state == CHILD_STATE_KILLED
+
+
+def test_hang_event_child_state_reports_exited_clean_for_zero_returncode():
+    err = _make_recovered(killed=False, returncode=0)
+    event = HangEvent.from_recovered({"kind": "wedge"}, err, timestamp=1.0)
+    assert event.child_state == CHILD_STATE_EXITED_CLEAN
+
+
+def test_hang_event_child_state_reports_exited_error_for_nonzero_returncode():
+    err = _make_recovered(killed=False, returncode=1)
+    event = HangEvent.from_recovered({"kind": "wedge"}, err, timestamp=1.0)
+    assert event.child_state == CHILD_STATE_EXITED_ERROR
+
+
+def test_hang_event_child_state_reports_running_when_returncode_missing():
+    err = _make_recovered(killed=False, returncode=None)
+    event = HangEvent.from_recovered({"kind": "wedge"}, err, timestamp=1.0)
+    assert event.child_state == CHILD_STATE_RUNNING
+
+
+def test_hang_event_last_beat_age_measures_gap_since_last_beat():
+    err = _make_recovered(initial_beats=1, last_beat_timestamp=100.0)
+    event = HangEvent.from_recovered({"kind": "wedge"}, err, timestamp=100.5)
+    assert event.last_beat_age == pytest.approx(0.5)
+
+
+def test_hang_event_last_beat_age_clamps_negative_gap_to_zero():
+    err = _make_recovered(initial_beats=1, last_beat_timestamp=200.0)
+    event = HangEvent.from_recovered({"kind": "wedge"}, err, timestamp=100.0)
+    assert event.last_beat_age == 0.0
+
+
+def test_hang_event_supervisor_action_defaults_to_kill():
+    err = _make_recovered(initial_beats=1)
+    event = HangEvent.from_recovered({"kind": "wedge"}, err, timestamp=1.0)
+    assert event.supervisor_action == SUPERVISOR_ACTION_KILL
+
+
+def test_hang_event_supervisor_action_accepts_caller_override():
+    err = _make_recovered(initial_beats=1)
+    event = HangEvent.from_recovered(
+        {"kind": "wedge"},
+        err,
+        timestamp=1.0,
+        supervisor_action="warn",
+    )
+    assert event.supervisor_action == "warn"
+    assert json.loads(event.to_json())["supervisor_action"] == "warn"
 
 
 def test_telemetry_emitter_routes_to_supplied_sink():
@@ -173,6 +246,10 @@ def test_dispatch_with_telemetry_logs_event_on_wedge_then_reraises():
     assert "chatty 1: ready" in decoded["stdout"]
     assert decoded["elapsed"] >= 0.3
     assert decoded["timeout"] == pytest.approx(0.3)
+    assert decoded["child_state"] == CHILD_STATE_KILLED
+    assert decoded["supervisor_action"] == SUPERVISOR_ACTION_KILL
+    assert decoded["last_beat_age"] is not None
+    assert decoded["last_beat_age"] >= 0.3
 
 
 def test_dispatch_with_telemetry_logs_event_for_silent_child():
@@ -188,6 +265,9 @@ def test_dispatch_with_telemetry_logs_event_for_silent_child():
     assert len(captured) == 1
     decoded = json.loads(captured[0])
     assert decoded["last_beat"] is None
+    assert decoded["last_beat_age"] is None
+    assert decoded["child_state"] == CHILD_STATE_KILLED
+    assert decoded["supervisor_action"] == SUPERVISOR_ACTION_KILL
     assert decoded["beat_count"] == 0
     assert decoded["stdout"] == ""
     assert decoded["killed"] is True
