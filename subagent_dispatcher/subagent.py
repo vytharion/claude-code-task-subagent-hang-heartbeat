@@ -56,6 +56,30 @@ def _run_wedge_task(initial_beats: int, sleep_for: float) -> dict:
     return {"status": "ok", "result": "wedge survived"}
 
 
+def _run_chatty_wedge(
+    initial_beats: int,
+    sleep_for: float,
+    stdout_lines: int,
+) -> dict:
+    """Flush a few stdout lines, emit warm-up beats, then wedge.
+
+    Used by the step-5 recovery tests to prove the dispatcher captures
+    flushed stdout AND beat tail before killing the child.
+    """
+    emitter = HeartbeatEmitter.from_env()
+    for index in range(stdout_lines):
+        sys.stdout.write(f"chatty {index}: ready\n")
+        sys.stdout.flush()
+    for index in range(initial_beats):
+        if emitter is not None:
+            emitter.emit("working", detail=f"warmup {index + 1}/{initial_beats}")
+        time.sleep(0.01)
+    time.sleep(sleep_for)
+    if emitter is not None:
+        emitter.close()
+    return {"status": "ok", "result": "chatty wedge survived"}
+
+
 def handle(task: dict) -> dict:
     kind = task.get("kind")
     payload = task.get("payload", "")
@@ -77,6 +101,12 @@ def handle(task: dict) -> dict:
         return _run_wedge_task(
             initial_beats=int(task.get("initial_beats", 0)),
             sleep_for=float(task.get("sleep_for", 5.0)),
+        )
+    if kind == "chatty_wedge":
+        return _run_chatty_wedge(
+            initial_beats=int(task.get("initial_beats", 0)),
+            sleep_for=float(task.get("sleep_for", 5.0)),
+            stdout_lines=int(task.get("stdout_lines", 0)),
         )
     return {"status": "error", "error": f"unknown kind: {kind!r}"}
 

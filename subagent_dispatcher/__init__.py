@@ -4,12 +4,16 @@ Lesson 1 ships the happy-path skeleton. Lesson 2 reproduces the
 pipe-buffer hang. Lesson 3 adds a heartbeat protocol over an
 inherited side-channel pipe. Lesson 4 hangs a watchdog off that
 heartbeat stream so missed beats become bounded, observable failures
-instead of silent hangs.
+instead of silent hangs. Lesson 5 packages the partial stdout, beat
+tail, and exit metadata into a ``RecoveredHang`` exception so a fired
+round trip carries the evidence the caller needs to diagnose without
+re-running.
 """
 from __future__ import annotations
 
 from subagent_dispatcher.dispatcher import dispatch
 from subagent_dispatcher.dispatcher_heartbeat import dispatch_with_heartbeat
+from subagent_dispatcher.dispatcher_recovery import dispatch_with_recovery
 from subagent_dispatcher.dispatcher_watchdog import dispatch_with_watchdog
 from subagent_dispatcher.hang_repro import dispatch_naive
 from subagent_dispatcher.heartbeat import (
@@ -20,6 +24,7 @@ from subagent_dispatcher.heartbeat import (
     heartbeat_from_json,
     heartbeat_to_json,
 )
+from subagent_dispatcher.recovery import PartialOutput, RecoveredHang
 from subagent_dispatcher.watchdog import (
     HeartbeatTimeout,
     HeartbeatWatchdog,
@@ -33,10 +38,13 @@ __all__ = [
     "HeartbeatEmitter",
     "HeartbeatTimeout",
     "HeartbeatWatchdog",
+    "PartialOutput",
+    "RecoveredHang",
     "WatchdogState",
     "dispatch",
     "dispatch_naive",
     "dispatch_with_heartbeat",
+    "dispatch_with_recovery",
     "dispatch_with_watchdog",
     "heartbeat_from_json",
     "heartbeat_to_json",
