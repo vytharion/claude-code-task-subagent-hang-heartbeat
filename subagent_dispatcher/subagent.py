@@ -11,6 +11,14 @@ import json
 import sys
 
 
+NOISY_LINE_BODY = "x" * 512
+
+
+def _emit_noisy_progress(line_count: int) -> None:
+    for index in range(line_count):
+        sys.stdout.write(f"progress {index}: {NOISY_LINE_BODY}\n")
+
+
 def handle(task: dict) -> dict:
     kind = task.get("kind")
     payload = task.get("payload", "")
@@ -20,6 +28,9 @@ def handle(task: dict) -> dict:
         return {"status": "ok", "result": str(payload).upper()}
     if kind == "reverse":
         return {"status": "ok", "result": str(payload)[::-1]}
+    if kind == "noisy":
+        _emit_noisy_progress(int(payload) if payload else 200)
+        return {"status": "ok", "result": "done"}
     return {"status": "error", "error": f"unknown kind: {kind!r}"}
 
 
