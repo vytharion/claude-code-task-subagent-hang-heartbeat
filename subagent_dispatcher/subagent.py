@@ -38,6 +38,24 @@ def _run_slow_task(beat_count: int, interval: float) -> dict:
     return {"status": "ok", "result": f"slept {beat_count} ticks"}
 
 
+def _run_wedge_task(initial_beats: int, sleep_for: float) -> dict:
+    """Emit a few warm-up beats, then sleep without beating any further.
+
+    Used by the step-4 watchdog tests to stage a child that looks alive
+    long enough to ship a known last-seen sequence, then goes silent so
+    the watchdog has something concrete to fire against.
+    """
+    emitter = HeartbeatEmitter.from_env()
+    for index in range(initial_beats):
+        if emitter is not None:
+            emitter.emit("working", detail=f"warmup {index + 1}/{initial_beats}")
+        time.sleep(0.01)
+    time.sleep(sleep_for)
+    if emitter is not None:
+        emitter.close()
+    return {"status": "ok", "result": "wedge survived"}
+
+
 def handle(task: dict) -> dict:
     kind = task.get("kind")
     payload = task.get("payload", "")
@@ -54,6 +72,11 @@ def handle(task: dict) -> dict:
         return _run_slow_task(
             beat_count=int(task.get("beat_count", 5)),
             interval=float(task.get("interval", 0.02)),
+        )
+    if kind == "wedge":
+        return _run_wedge_task(
+            initial_beats=int(task.get("initial_beats", 0)),
+            sleep_for=float(task.get("sleep_for", 5.0)),
         )
     return {"status": "error", "error": f"unknown kind: {kind!r}"}
 

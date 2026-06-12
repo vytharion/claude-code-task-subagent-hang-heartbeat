@@ -2,13 +2,15 @@
 
 Lesson 1 ships the happy-path skeleton. Lesson 2 reproduces the
 pipe-buffer hang. Lesson 3 adds a heartbeat protocol over an
-inherited side-channel pipe. Later lessons will graft a watchdog on
-top.
+inherited side-channel pipe. Lesson 4 hangs a watchdog off that
+heartbeat stream so missed beats become bounded, observable failures
+instead of silent hangs.
 """
 from __future__ import annotations
 
 from subagent_dispatcher.dispatcher import dispatch
 from subagent_dispatcher.dispatcher_heartbeat import dispatch_with_heartbeat
+from subagent_dispatcher.dispatcher_watchdog import dispatch_with_watchdog
 from subagent_dispatcher.hang_repro import dispatch_naive
 from subagent_dispatcher.heartbeat import (
     HEARTBEAT_FD_ENV,
@@ -18,15 +20,24 @@ from subagent_dispatcher.heartbeat import (
     heartbeat_from_json,
     heartbeat_to_json,
 )
+from subagent_dispatcher.watchdog import (
+    HeartbeatTimeout,
+    HeartbeatWatchdog,
+    WatchdogState,
+)
 
 __all__ = [
     "HEARTBEAT_FD_ENV",
     "Heartbeat",
     "HeartbeatChannel",
     "HeartbeatEmitter",
+    "HeartbeatTimeout",
+    "HeartbeatWatchdog",
+    "WatchdogState",
     "dispatch",
     "dispatch_naive",
     "dispatch_with_heartbeat",
+    "dispatch_with_watchdog",
     "heartbeat_from_json",
     "heartbeat_to_json",
 ]
